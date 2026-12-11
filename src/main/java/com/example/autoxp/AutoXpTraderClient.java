@@ -19,12 +19,8 @@ import net.minecraft.village.TradeOffer;
 import net.minecraft.village.TradeOfferList;
 import net.minecraft.village.VillagerProfession;
 
-/**
- * Client-side mod: right-click a cleric -> buy every Bottle o' Enchanting -> close the screen.
- */
 public class AutoXpTraderClient implements ClientModInitializer {
 
-    /** Ticks we keep waiting for the trade screen after right-clicking a cleric. */
     private static int pendingTicks = 0;
 
     @Override
@@ -35,7 +31,7 @@ public class AutoXpTraderClient implements ClientModInitializer {
                     && entity instanceof VillagerEntity villager
                     && !villager.isBaby()
                     && villager.getVillagerData().profession().matchesKey(VillagerProfession.CLERIC)) {
-                pendingTicks = 40; // 2 seconds to receive the screen + offers
+                pendingTicks = 40;
             }
             return ActionResult.PASS;
         });
@@ -55,7 +51,7 @@ public class AutoXpTraderClient implements ClientModInitializer {
 
         MerchantScreenHandler handler = screen.getScreenHandler();
         TradeOfferList offers = handler.getRecipes();
-        if (offers.isEmpty()) return; // offers packet hasn't arrived yet
+        if (offers.isEmpty()) return;
 
         pendingTicks = 0;
         buyAllXp(client, handler, offers);
@@ -68,4 +64,39 @@ public class AutoXpTraderClient implements ClientModInitializer {
 
         boolean hasXpTrade = false;
 
-        for (int i = 0; i
+        for (int i = 0; i < offers.size(); i++) {
+            TradeOffer offer = offers.get(i);
+            if (!offer.getSellItem().isOf(Items.EXPERIENCE_BOTTLE)) continue;
+            hasXpTrade = true;
+
+            for (int n = 0; n < 64; n++) {
+                if (offer.isDisabled()) break;
+                if (!canAfford(player, offer)) break;
+
+                handler.setRecipeIndex(i);
+                handler.switchTo(i);
+                network.sendPacket(new SelectMerchantTradeC2SPacket(i));
+
+                if (!handler.getSlot(2).hasStack()) break;
+
+                client.interactionManager.clickSlot(
+                        handler.syncId, 2, 0, SlotActionType.QUICK_MOVE, player);
+
+                if (handler.getSlot(2).hasStack()) break;
+            }
+        }
+
+        if (hasXpTrade) {
+            player.closeHandledScreen();
+        }
+    }
+
+    private boolean canAfford(ClientPlayerEntity player, TradeOffer offer) {
+        return has(player, offer.getDisplayedFirstBuyItem())
+                && has(player, offer.getDisplayedSecondBuyItem());
+    }
+
+    private boolean has(ClientPlayerEntity player, ItemStack needed) {
+        return needed.isEmpty() || player.getInventory().count(needed.getItem()) >= needed.getCount();
+    }
+}
